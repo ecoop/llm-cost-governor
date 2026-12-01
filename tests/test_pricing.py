@@ -480,13 +480,14 @@ def test_entry_tier_is_the_cheapest():
 
 
 def test_openai_long_context_bands_double_the_rate():
-    # Regression for the drift check's first real finding: seven rows carried
-    # only the short-context rate and understated 2x above 272K input tokens.
+    # Regression for two drift findings (#33, then #40): seven rows, then four
+    # more, carried only the short-context rate and understated input 2x above
+    # 272K input tokens.
     from llm_cost_governor.pricing import MODEL_PRICING
 
     banded = [m for m in MODEL_PRICING
               if m.startswith("gpt-") and "tiers" in MODEL_PRICING[m]]
-    assert len(banded) == 7, f"expected 7 banded OpenAI rows, found {len(banded)}"
+    assert len(banded) == 11, f"expected 11 banded OpenAI rows, found {len(banded)}"
     for model in banded:
         tiers = MODEL_PRICING[model]["tiers"]
         assert tiers[0]["max_input_tokens"] == 272_000, f"{model} wrong threshold"
@@ -494,6 +495,20 @@ def test_openai_long_context_bands_double_the_rate():
             f"{model} long-context input should be 2x the short band"
         )
         assert "max_input_tokens" not in tiers[1], f"{model} long band must be open-ended"
+
+
+@pytest.mark.parametrize(("model", "short", "long"), [
+    # (input, output, cache_read) per million tokens
+    ("gpt-5.5", (5.00, 30.00, 0.50), (10.00, 45.00, 1.00)),
+    ("gpt-5.5-pro", (30.00, 180.00, 0.0), (60.00, 270.00, 0.0)),
+    ("gpt-5.4", (2.50, 15.00, 0.25), (5.00, 22.50, 0.50)),
+    ("gpt-5.4-pro", (30.00, 180.00, 0.0), (60.00, 270.00, 0.0)),
+])
+def test_gpt_5_4_and_5_5_bill_both_context_bands(model, short, long):
+    for input_tok, (inp, out, cached) in ((272_000, short), (272_001, long)):
+        cost = _cost(model, input_tok=input_tok, output_tok=1_000_000,
+                     cache_read_tok=1_000_000)
+        assert cost == pytest.approx(input_tok / 1e6 * inp + out + cached)
 
 
 def test_long_context_billing_steps_at_272k():

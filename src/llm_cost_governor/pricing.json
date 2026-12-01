@@ -380,28 +380,64 @@
     "label": "GPT-5.5",
     "capability": "chat",
     "provider": "openai",
-    "input": 5.0,
-    "output": 30.0,
-    "cache_write": 0.0,
-    "cache_read": 0.5
+    "note": "Two context bands: above 272K input tokens, input costs 2x and output 1.5x.",
+    "tiers": [
+      {
+        "max_input_tokens": 272000,
+        "input": 5.0,
+        "output": 30.0,
+        "cache_write": 0.0,
+        "cache_read": 0.5
+      },
+      {
+        "input": 10.0,
+        "output": 45.0,
+        "cache_write": 0.0,
+        "cache_read": 1.0
+      }
+    ]
   },
   "gpt-5.5-pro": {
     "label": "GPT-5.5 Pro",
     "capability": "chat",
     "provider": "openai",
-    "input": 30.0,
-    "output": 180.0,
-    "cache_write": 0.0,
-    "cache_read": 0.0
+    "note": "Two context bands: above 272K input tokens, input costs 2x and output 1.5x.",
+    "tiers": [
+      {
+        "max_input_tokens": 272000,
+        "input": 30.0,
+        "output": 180.0,
+        "cache_write": 0.0,
+        "cache_read": 0.0
+      },
+      {
+        "input": 60.0,
+        "output": 270.0,
+        "cache_write": 0.0,
+        "cache_read": 0.0
+      }
+    ]
   },
   "gpt-5.4": {
     "label": "GPT-5.4",
     "capability": "chat",
     "provider": "openai",
-    "input": 2.5,
-    "output": 15.0,
-    "cache_write": 0.0,
-    "cache_read": 0.25
+    "note": "Two context bands: above 272K input tokens, input costs 2x and output 1.5x.",
+    "tiers": [
+      {
+        "max_input_tokens": 272000,
+        "input": 2.5,
+        "output": 15.0,
+        "cache_write": 0.0,
+        "cache_read": 0.25
+      },
+      {
+        "input": 5.0,
+        "output": 22.5,
+        "cache_write": 0.0,
+        "cache_read": 0.5
+      }
+    ]
   },
   "gpt-5.4-mini": {
     "label": "GPT-5.4 Mini",
@@ -425,10 +461,22 @@
     "label": "GPT-5.4 Pro",
     "capability": "chat",
     "provider": "openai",
-    "input": 30.0,
-    "output": 180.0,
-    "cache_write": 0.0,
-    "cache_read": 0.0
+    "note": "Two context bands: above 272K input tokens, input costs 2x and output 1.5x.",
+    "tiers": [
+      {
+        "max_input_tokens": 272000,
+        "input": 30.0,
+        "output": 180.0,
+        "cache_write": 0.0,
+        "cache_read": 0.0
+      },
+      {
+        "input": 60.0,
+        "output": 270.0,
+        "cache_write": 0.0,
+        "cache_read": 0.0
+      }
+    ]
   },
   "gpt-5.2": {
     "label": "GPT-5.2",
