@@ -33,18 +33,20 @@ jobs:
           echo "status=$?" >> "$GITHUB_OUTPUT"
           cat drift.txt; cat drift.err >&2
 
-      # Exit 2 means extraction broke: the check has stopped working and would
-      # otherwise pass silently forever. That is its own, louder failure.
+      # 0 = no drift, 1 = drift, 2 = broken, 3 = drift in one vendor and the
+      # other broken. Anything unexpected counts as broken. A broken check
+      # files an issue here and also fails the run in the last step.
       - name: Extraction broke
-        if: steps.check.outputs.status == '2'
+        if: steps.check.outputs.status != '0' && steps.check.outputs.status != '1'
         uses: actions/github-script@v7
         with:
           script: |
             const fs = require('fs');
             const body = [
-              'The weekly pricing-drift check could not read a vendor page, so it is',
-              'no longer comparing anything. Until this is fixed the check passes',
-              'silently and drift goes unnoticed.',
+              'The weekly pricing-drift check is broken. Rates from any vendor named',
+              'below are not being compared, so drift there goes unnoticed. If no',
+              'vendor is named, the script crashed and nothing was compared. The',
+              'workflow run fails every week until this is fixed.',
               '', '```', fs.readFileSync('drift.err', 'utf8').slice(0, 4000), '```',
               '', `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
             ].join('\n');
@@ -63,7 +65,7 @@ jobs:
             }
 
       - name: Report drift
-        if: steps.check.outputs.status == '1'
+        if: steps.check.outputs.status == '1' || steps.check.outputs.status == '3'
         uses: actions/github-script@v7
         with:
           script: |
@@ -100,3 +102,10 @@ jobs:
                 assignees: [context.repo.owner],
               });
             }
+
+      # Last, so that both issues above are filed before the run goes red.
+      - name: Fail the run if the check is broken
+        if: steps.check.outputs.status != '0' && steps.check.outputs.status != '1'
+        run: |
+          echo "::error::The pricing-drift check is broken; see the pricing-drift issue."
+          exit 1

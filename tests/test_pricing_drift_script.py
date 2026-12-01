@@ -7,15 +7,22 @@ table — false reassurance, which is worse than no check. These tests run
 against fixture Markdown; nothing here touches the network.
 """
 
+import json
 import sys
+import urllib.error
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
+import check_pricing_drift
 from check_pricing_drift import (
+    ANTHROPIC_MD,
     ANTHROPIC_NAMES,
+    BROKEN,
+    DRIFT,
+    OPENAI_MD,
     ExtractionFailed,
     anthropic_rates,
     find_table,
@@ -34,14 +41,32 @@ _ANTHROPIC_MD = """# Pricing
     for name in ANTHROPIC_NAMES
 ) + "\n"
 
-_OPENAI_MD = """# Pricing
+# The layout OpenAI has used since October 2026: two standard tables, output
+# before cached input, context notes in some names, and the same tables again
+# under Batch at different prices.
+_BANDED_HEADER = (
+    "| Model | Short context input | Short context output | Short context cached input "
+    "| Short context 30m write | Short context 12h write | Long context input "
+    "| Long context output | Long context cached input | Long context 30m write "
+    "| Long context 12h write |\n" + "| --- " * 11 + "|\n"
+)
+_FLAT_HEADER = "| Model | Input | Output | Cached input |\n| --- | --- | --- | --- |\n"
+_BANDED_ROWS = "".join(
+    f"| banded-{i} | $2.00 | $10.00 | $0.20 | $2.50 | $5.00 "
+    f"| $4.00 | $15.00 | $0.40 | $5.00 | $10.00 |\n"
+    for i in range(13)
+) + (
+    "| gpt-5.5 (<272K context length) | $5.00 | $30.00 | $0.50 | - | - "
+    "| $10.00 | $45.00 | $1.00 | - | - |\n"
+)
+_FLAT_ROWS = "".join(f"| flat-{i} | $1.25 | $9.00 | $0.125 |\n" for i in range(15))
 
-| Model | Short context input | Short context cached input | Short context cache writes | Short context output | Long context input | Long context cached input | Long context cache writes | Long context output |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-""" + "\n".join(
-    f"| model-{i} | $2.00 | $0.20 | $2.50 | $10.00 | $4.00 | $0.40 | $5.00 | $15.00 |"
-    for i in range(25)
-) + "\n"
+_OPENAI_MD = (
+    "# Pricing\n\n### Standard pricing data\n\n"
+    + _BANDED_HEADER + _BANDED_ROWS + "\n" + _FLAT_HEADER + _FLAT_ROWS
+    + "\n### Batch pricing data\n\n"
+    + _FLAT_HEADER + _FLAT_ROWS.replace("$1.25", "$0.625")
+)
 
 
 # ── cell parsing ───────────────────────────────────────────────────────────────
@@ -71,9 +96,46 @@ def test_partial_anthropic_coverage_is_an_extraction_failure():
 
 
 def test_too_few_openai_rows_is_an_extraction_failure():
-    short = "\n".join(_OPENAI_MD.splitlines()[:8]) + "\n"
-    with pytest.raises(ExtractionFailed, match="only"):
+    short = _OPENAI_MD.replace(_FLAT_ROWS, _FLAT_ROWS.splitlines(keepends=True)[0])
+    with pytest.raises(ExtractionFailed, match="only 15 rows"):
         openai_rates(short)
+
+
+@pytest.mark.parametrize(("parse", "md", "column"), [
+    (openai_rates, _OPENAI_MD, "Short context cached input"),
+    (openai_rates, _OPENAI_MD, "Long context output"),
+    (openai_rates, _OPENAI_MD, "Cached input"),
+    (anthropic_rates, _ANTHROPIC_MD, "5m cache writes"),
+])
+def test_a_missing_column_is_an_extraction_failure(parse, md, column):
+    with pytest.raises(ExtractionFailed, match="missing column"):
+        parse(md.replace(f"| {column} |", "| Something else |"))
+
+
+def test_a_row_that_does_not_fit_its_header_is_an_extraction_failure():
+    with pytest.raises(ExtractionFailed, match="3 cells under 4 headers"):
+        openai_rates(_OPENAI_MD.replace("| flat-0 | $1.25 |", "| flat-0 |", 1))
+
+
+@pytest.mark.parametrize(("table", "kind"), [
+    (_BANDED_HEADER + _BANDED_ROWS, "banded"), (_FLAT_HEADER + _FLAT_ROWS, "flat"),
+])
+def test_losing_either_openai_table_is_an_extraction_failure(table, kind):
+    with pytest.raises(ExtractionFailed, match=f"no {kind} table"):
+        openai_rates(_OPENAI_MD.replace(table, ""))
+
+
+def test_losing_the_openai_standard_heading_is_an_extraction_failure():
+    # Falling back to the first table on the page could read Batch prices.
+    with pytest.raises(ExtractionFailed, match="no section headed"):
+        openai_rates(_OPENAI_MD.replace("### Standard pricing data", "### Prices"))
+
+
+def test_two_openai_rows_for_one_model_is_an_extraction_failure():
+    # Once the context notes are removed, one row would overwrite the other.
+    md = _OPENAI_MD.replace("| banded-0 |", "| gpt-5.5 (>272K context length) |")
+    with pytest.raises(ExtractionFailed, match="'gpt-5.5' more than once"):
+        openai_rates(md)
 
 
 # ── happy paths ────────────────────────────────────────────────────────────────
@@ -94,13 +156,31 @@ def test_anthropic_name_cell_tolerates_links_and_parentheticals():
     assert "claude-opus-5" in anthropic_rates(md)
 
 
-def test_openai_parses_both_context_bands():
+def test_openai_columns_are_matched_by_name():
+    # Output now comes before cached input. Read by position, they would swap.
+    assert openai_rates(_OPENAI_MD)["banded-0"] == {
+        "input": 2.00, "output": 10.00, "cache_read": 0.20, "cache_write": 2.50,
+        "long_input": 4.00, "long_output": 15.00,
+    }
+
+
+def test_anthropic_columns_are_matched_by_name():
+    rows = [line.strip("|").split("|") for line in _ANTHROPIC_MD.splitlines()
+            if line.startswith("|")]
+    md = "\n".join("|" + "|".join([r[0], *reversed(r[1:])]) + "|" for r in rows)
+    assert anthropic_rates(md) == anthropic_rates(_ANTHROPIC_MD)
+
+
+def test_openai_reads_both_standard_tables_and_not_batch():
     rates = openai_rates(_OPENAI_MD)
-    row = rates["model-0"]
-    assert row["input"] == 2.00
-    assert row["long_input"] == 4.00      # the band our flat rows don't model
-    assert row["output"] == 10.00
-    assert row["long_output"] == 15.00
+    assert len(rates) == 29
+    assert rates["flat-0"] == {"input": 1.25, "output": 9.00, "cache_read": 0.125}
+
+
+def test_openai_context_note_is_removed_from_the_model_name():
+    row = openai_rates(_OPENAI_MD)["gpt-5.5"]
+    assert (row["input"], row["long_input"]) == (5.00, 10.00)
+    assert row["cache_write"] is None
 
 
 def test_every_mapped_anthropic_name_is_a_real_model_id():
@@ -109,3 +189,91 @@ def test_every_mapped_anthropic_name_is_a_real_model_id():
 
     unknown = [m for m in ANTHROPIC_NAMES.values() if m not in MODEL_PRICING]
     assert not unknown, f"drift check maps to ids absent from the table: {unknown}"
+
+
+# ── main(): each vendor on its own, and the exit status ────────────────────────
+
+_OPUS = {"capability": "chat", "provider": "anthropic",
+         "input": 5.0, "output": 25.0, "cache_write": 6.25, "cache_read": 0.5}
+_FLAT = {"capability": "chat", "provider": "openai",
+         "input": 1.25, "output": 9.0, "cache_write": 0.0, "cache_read": 0.125}
+_AGREES = {"claude-opus-5": _OPUS, "flat-0": _FLAT}
+
+
+@pytest.fixture
+def run_main(tmp_path, monkeypatch):
+    """Run main() on a given table; a page that is an exception is raised."""
+    def run(table, *, anthropic=_ANTHROPIC_MD, openai=_OPENAI_MD):
+        path = tmp_path / "pricing.json"
+        path.write_text(json.dumps(table))
+        pages = {ANTHROPIC_MD: anthropic, OPENAI_MD: openai}
+
+        def fetch(url):
+            if isinstance(pages[url], Exception):
+                raise pages[url]
+            return pages[url]
+
+        monkeypatch.setattr(check_pricing_drift, "TABLE", path)
+        monkeypatch.setattr(check_pricing_drift, "fetch", fetch)
+        return check_pricing_drift.main()
+    return run
+
+
+def _http_error(code):
+    return urllib.error.HTTPError("https://example.com", code, "error", None, None)
+
+
+def test_agreement_exits_zero(run_main, capsys):
+    assert run_main(_AGREES) == 0
+    assert "compared: anthropic, openai" in capsys.readouterr().out
+
+
+def test_one_broken_vendor_does_not_stop_the_other(run_main, capsys):
+    drifted = {**_AGREES, "claude-opus-5": {**_OPUS, "input": 4.0}}
+    assert run_main(drifted, openai="# Moved\n") == DRIFT | BROKEN
+    captured = capsys.readouterr()
+    assert "claude-opus-5" in captured.out
+    assert "EXTRACTION FAILED (openai)" in captured.err
+
+    drifted = {**_AGREES, "flat-0": {**_FLAT, "input": 1.0}}
+    assert run_main(drifted, anthropic="# Moved\n") == DRIFT | BROKEN
+    captured = capsys.readouterr()
+    assert "flat-0" in captured.out
+    assert "EXTRACTION FAILED (anthropic)" in captured.err
+
+
+def test_a_broken_vendor_without_drift_is_only_broken(run_main, capsys):
+    assert run_main(_AGREES, openai="# Moved\n") == BROKEN
+    assert "(compared: anthropic)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("error", "status"), [
+    (_http_error(404), BROKEN), (_http_error(403), BROKEN),
+    (_http_error(429), 0), (_http_error(503), 0),
+    (urllib.error.URLError("no route"), 0), (TimeoutError(), 0),
+])
+def test_only_lasting_fetch_errors_count_as_broken(run_main, error, status):
+    assert run_main(_AGREES, openai=error) == status
+
+
+def test_nothing_compared_is_not_reported_as_agreement(run_main, capsys):
+    assert run_main(_AGREES, anthropic=TimeoutError(), openai=TimeoutError()) == 0
+    out = capsys.readouterr().out
+    assert "Nothing compared" in out
+    assert "No drift" not in out
+
+
+def test_a_flat_row_for_a_banded_model_is_drift(run_main, capsys):
+    row = {**_FLAT, "input": 5.0, "output": 30.0, "cache_read": 0.5}
+    assert run_main({"gpt-5.5": row}) == DRIFT
+    out = capsys.readouterr().out
+    assert "in $5.0->10.0, out $30.0->45.0" in out
+
+
+def test_a_chat_model_missing_from_its_vendor_page_is_drift(run_main, capsys):
+    assert run_main({**_AGREES, "flat-99": _FLAT}) == DRIFT
+    assert "flat-99" in capsys.readouterr().out
+    embedding = {**_FLAT, "capability": "embedding"}
+    assert run_main({**_AGREES, "flat-99": embedding}) == 0
+    # A page we could not read says nothing about what it lists.
+    assert run_main({**_AGREES, "flat-99": _FLAT}, openai=TimeoutError()) == 0
