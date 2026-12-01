@@ -144,4 +144,5 @@ def test_pro_models_have_no_cache_rates():
 
     for model in [m for m in MODEL_PRICING if m.startswith("gpt-") and m.endswith("-pro")]:
         row = MODEL_PRICING[model]
-        assert row["cache_read"] == 0.0 and row["cache_write"] == 0.0
+        for rates in row.get("tiers", [row]):
+            assert rates["cache_read"] == 0.0 and rates["cache_write"] == 0.0
