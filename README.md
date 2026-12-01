@@ -216,7 +216,7 @@ CI runs on Python 3.11, 3.12, 3.13 via [GitHub Actions](.github/workflows/ci.yml
 
 ## Versioning
 
-Currently `v0.7.0`. Published to PyPI since `0.3.0`.
+Currently `v0.7.1`. Published to PyPI since `0.3.0`.
 
 | | |
 |---|---|
@@ -233,6 +233,7 @@ Currently `v0.7.0`. Published to PyPI since `0.3.0`.
 | `0.6.0` | table moves to `pricing.json`; **tiered pricing** — a model whose rate depends on prompt size; adds Claude Haiku 5.5 |
 | `0.6.1` | **corrects seven OpenAI rows** that carried only the short-context rate and understated 2x above 272K input tokens |
 | `0.7.0` | `record_usage` now honours `RequirePricedModelHook` — it was silently inert on that path |
+| `0.7.1` | **corrects four OpenAI rows** (`gpt-5.4`, `gpt-5.5` and their Pro versions) that carried only the short-context rate; above 272K input tokens, input costs 2x and output 1.5x |
 
 Semver from `v1.0.0` onward; anything before is "shipped but pre-stable API — expect breaking changes."
 
@@ -246,4 +247,4 @@ MIT. See [LICENSE](LICENSE).
 
 ---
 
-_Last updated:_ 2026-10-09
+_Last updated:_ 2026-12-01
