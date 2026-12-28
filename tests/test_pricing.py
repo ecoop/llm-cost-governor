@@ -328,7 +328,10 @@ def test_non_standard_cache_read_multipliers_are_preserved():
     # to the standard multiplier would overcharge cached reads by 2-4x.
     from llm_cost_governor.pricing import MODEL_PRICING
 
-    for model, multiplier in (("claude-fable-5-1", 0.025), ("claude-opus-5-5", 0.05)):
+    for model, multiplier in (
+        ("claude-fable-5-1", 0.025), ("claude-fable-5-2", 0.025),
+        ("claude-opus-5-5", 0.05), ("claude-opus-5-6", 0.05), ("claude-sonnet-5-6", 0.05),
+    ):
         row = MODEL_PRICING[model]
         assert row["cache_read"] == pytest.approx(row["input"] * multiplier), (
             f"{model} cache_read should be {multiplier}x input, not the 0.1x default"

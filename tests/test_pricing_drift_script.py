@@ -277,3 +277,35 @@ def test_a_chat_model_missing_from_its_vendor_page_is_drift(run_main, capsys):
     assert run_main({**_AGREES, "flat-99": embedding}) == 0
     # A page we could not read says nothing about what it lists.
     assert run_main({**_AGREES, "flat-99": _FLAT}, openai=TimeoutError()) == 0
+
+
+def _anthropic_row(name, price="$4 / MTok"):
+    return f"| {name} " + f"| {price} " * 5 + "|\n"
+
+
+@pytest.mark.parametrize("price", ["$4 / MTok", "Contact sales"])
+def test_an_unknown_anthropic_model_is_drift(run_main, capsys, price):
+    # Regression: Opus 5.6 was on the page, and the check skipped it silently.
+    md = _ANTHROPIC_MD + _anthropic_row("Claude Opus 9 ([new](https://example.com))", price)
+    assert run_main(_AGREES, anthropic=md) == DRIFT
+    assert "Claude Opus 9 " in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("label", [
+    "limited availability", "retired, except on Claude Models on Google Cloud (Google managed)",
+])
+def test_a_model_anthropic_labels_unavailable_is_skipped_visibly(run_main, capsys, label):
+    md = _ANTHROPIC_MD + _anthropic_row(f"Claude Opus 9 ([{label}](https://example.com))")
+    assert run_main(_AGREES, anthropic=md) == 0
+    assert f'Skipped Claude Opus 9: Anthropic says "{label[:20]}' in capsys.readouterr().out
+
+
+def test_a_label_does_not_stop_a_model_we_price_from_being_compared():
+    md = _ANTHROPIC_MD.replace("| Claude Opus 5 |", "| Claude Opus 5 ([retired](https://x)) |")
+    assert "claude-opus-5" in anthropic_rates(md)
+
+
+def test_unknown_models_do_not_count_as_coverage():
+    # Renaming every model must read as a broken check, not as many releases.
+    with pytest.raises(ExtractionFailed, match="matched only 0"):
+        anthropic_rates(_ANTHROPIC_MD.replace("| Claude ", "| Anthropic "))
