@@ -64,6 +64,8 @@ OPENAI_FLAT_COLUMNS = {
 # Display name in the vendor table -> our model id. Anthropic's pricing page
 # lists display names ("Claude Opus 5.5"); our keys are API ids.
 ANTHROPIC_NAMES = {
+    "Claude Fable 5.2": "claude-fable-5-2", "Claude Opus 5.6": "claude-opus-5-6",
+    "Claude Sonnet 5.6": "claude-sonnet-5-6",
     "Claude Fable 5.1": "claude-fable-5-1", "Claude Fable 5": "claude-fable-5",
     "Claude Opus 5.5": "claude-opus-5-5", "Claude Opus 5": "claude-opus-5",
     "Claude Opus 4.8": "claude-opus-4-8", "Claude Opus 4.7": "claude-opus-4-7",
@@ -71,6 +73,14 @@ ANTHROPIC_NAMES = {
     "Claude Sonnet 5.5": "claude-sonnet-5-5", "Claude Sonnet 5": "claude-sonnet-5",
     "Claude Sonnet 4.6": "claude-sonnet-4-6", "Claude Sonnet 4.5": "claude-sonnet-4-5",
     "Claude Haiku 5.5": "claude-haiku-5-5", "Claude Haiku 4.5": "claude-haiku-4-5",
+}
+
+# Models on Anthropic's page that we deliberately do not price: limited
+# availability, or retired from the Claude API. A name in neither this set nor
+# ANTHROPIC_NAMES is reported, so a new release cannot go unnoticed.
+ANTHROPIC_IGNORED = {
+    "Claude Mythos 5.2", "Claude Mythos 5.1", "Claude Mythos 5",
+    "Claude Opus 4.1", "Claude Opus 4", "Claude Sonnet 4",
 }
 
 
@@ -152,14 +162,23 @@ def read_rates(row: dict[str, str], columns: dict[str, str]) -> dict[str, float 
 
 
 def anthropic_rates(md: str) -> dict[str, dict[str, float | None]]:
-    """{model_id: {input, output, cache_write, cache_read}} from the vendor page."""
+    """{model_id: {input, output, cache_write, cache_read}} from the vendor page.
+
+    A model in neither ANTHROPIC_NAMES nor ANTHROPIC_IGNORED is kept under its
+    display name, for main() to report.
+    """
     out: dict[str, dict[str, float | None]] = {}
     for row in find_table(md, "Model"):
         rates = read_rates(row, ANTHROPIC_COLUMNS)
         # The name cell may carry a markdown link or a parenthetical.
         name = re.sub(r"\s*[(\[].*$", "", row["Model"]).strip()
+        if name in ANTHROPIC_IGNORED:
+            continue
         model = ANTHROPIC_NAMES.get(name)
-        if model is None or any(v is None for v in rates.values()):
+        if model is None:
+            out[name] = rates  # reported even if its prices do not parse
+            continue
+        if any(v is None for v in rates.values()):
             continue
         # A tiered model (Haiku 5.5) has one line per tier, so the last wins.
         # That is harmless: main() does not compare rates for tiered rows.
@@ -168,9 +187,10 @@ def anthropic_rates(md: str) -> dict[str, dict[str, float | None]]:
     # silently skipped. Demand near-full coverage so a changed page shape
     # surfaces as a failure rather than as false reassurance.
     expected = len(ANTHROPIC_NAMES)
-    if len(out) < expected - 1:
+    matched = len(out.keys() & set(ANTHROPIC_NAMES.values()))
+    if matched < expected - 1:
         raise ExtractionFailed(
-            f"matched only {len(out)} of {expected} known Anthropic models — "
+            f"matched only {matched} of {expected} known Anthropic models — "
             f"the table shape likely changed"
         )
     return out
@@ -262,6 +282,15 @@ def main() -> int:
                 f"  {model:26} {'not found':12} not on the vendor page (renamed or retired?)"
             )
 
+    # The reverse: a model Anthropic prices that this script has never heard of.
+    # Calls to it cost $0 in our books until it has a row.
+    unknown = [m for m in anth if m not in ANTHROPIC_NAMES.values()]
+    for name in unknown:
+        findings.append(
+            f"  {name:26} {'new model':12} no row in our table; add one and map it in "
+            f"ANTHROPIC_NAMES, or list it in ANTHROPIC_IGNORED"
+        )
+
     for model, row in table.items():
         ours = flat_rates(row)
         if ours is None:
@@ -298,7 +327,7 @@ def main() -> int:
                 f"our row is flat"
             )
 
-    missing = [m for m in anth if m not in table] + [
+    missing = [m for m in anth if m not in table and m not in unknown] + [
         m for m in oai if m.startswith(("gpt-", "o1", "o3", "o4")) and m not in table
     ]
 

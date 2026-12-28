@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import check_pricing_drift
 from check_pricing_drift import (
+    ANTHROPIC_IGNORED,
     ANTHROPIC_MD,
     ANTHROPIC_NAMES,
     BROKEN,
@@ -277,3 +278,26 @@ def test_a_chat_model_missing_from_its_vendor_page_is_drift(run_main, capsys):
     assert run_main({**_AGREES, "flat-99": embedding}) == 0
     # A page we could not read says nothing about what it lists.
     assert run_main({**_AGREES, "flat-99": _FLAT}, openai=TimeoutError()) == 0
+
+
+def _anthropic_row(name, price="$4 / MTok"):
+    return f"| {name} " + f"| {price} " * 5 + "|\n"
+
+
+@pytest.mark.parametrize("price", ["$4 / MTok", "Contact sales"])
+def test_an_unknown_anthropic_model_is_drift(run_main, capsys, price):
+    # Regression: Opus 5.6 was on the page, and the check skipped it silently.
+    md = _ANTHROPIC_MD + _anthropic_row("Claude Opus 9 ([new](https://example.com))", price)
+    assert run_main(_AGREES, anthropic=md) == DRIFT
+    assert "Claude Opus 9 " in capsys.readouterr().out
+
+
+def test_an_ignored_anthropic_model_is_not_drift(run_main):
+    md = _ANTHROPIC_MD + "".join(_anthropic_row(name) for name in ANTHROPIC_IGNORED)
+    assert run_main(_AGREES, anthropic=md) == 0
+
+
+def test_unknown_models_do_not_count_as_coverage():
+    # Renaming every model must read as a broken check, not as many releases.
+    with pytest.raises(ExtractionFailed, match="matched only 0"):
+        anthropic_rates(_ANTHROPIC_MD.replace("| Claude ", "| Anthropic "))
