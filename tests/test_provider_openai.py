@@ -134,8 +134,8 @@ def test_cached_openai_tokens_are_priced_not_free():
     # Before 0.4.3 the OpenAI rows carried cache_read = 0.00, which was safe
     # only while nothing extracted cached tokens. The adapter changed that:
     # a cached call must cost the discounted rate, not $0.
-    cost = _cost("gpt-5", input_tok=0, output_tok=0, cache_read_tok=1_000_000)
-    assert cost == pytest.approx(0.125), "cached OpenAI input must not be free"
+    cost = _cost("gpt-5.2", input_tok=0, output_tok=0, cache_read_tok=1_000_000)
+    assert cost == pytest.approx(0.175), "cached OpenAI input must not be free"
 
 
 def test_pro_models_have_no_cache_rates():

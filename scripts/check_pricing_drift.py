@@ -39,6 +39,7 @@ TABLE = Path(__file__).resolve().parent.parent / "src" / "llm_cost_governor" / "
 
 ANTHROPIC_MD = "https://platform.claude.com/docs/en/about-claude/pricing.md"
 OPENAI_MD = "https://developers.openai.com/api/docs/pricing.md"
+OPENAI_MODEL_MD = "https://developers.openai.com/api/docs/models/{}.md"
 
 DRIFT = 1
 BROKEN = 2
@@ -248,6 +249,20 @@ def read_vendor(url: str, parse: Callable[[str], Rates]) -> Rates | None:
     return None
 
 
+def openai_status(model: str) -> str | None:
+    """The status OpenAI's own page gives a model, such as "Shut down".
+
+    None if the page cannot be read or states no status. This only explains a
+    finding that is reported either way, so it never fails the check.
+    """
+    try:
+        md = fetch(OPENAI_MODEL_MD.format(model))
+    except (urllib.error.URLError, TimeoutError):
+        return None
+    m = re.search(r"^Status: (.+)$", md, re.MULTILINE)
+    return m[1].strip() if m else None
+
+
 def main() -> int:
     table = json.loads(TABLE.read_text())
     findings: list[str] = []
@@ -276,9 +291,9 @@ def main() -> int:
     for model, row in table.items():
         provider = row["provider"]
         if row["capability"] == "chat" and provider in read and model not in read[provider]:
-            findings.append(
-                f"  {model:26} {'not found':12} not on the vendor page (renamed or retired?)"
-            )
+            said = openai_status(model) if provider == "openai" else None
+            why = f'OpenAI says "{said}"' if said else "renamed or retired?"
+            findings.append(f"  {model:26} {'not found':12} not on the vendor page ({why})")
 
     # The reverse: a model Anthropic prices that this script has never heard of.
     # Calls to it cost $0 in our books until it has a row.

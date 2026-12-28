@@ -535,42 +535,6 @@
     "cache_write": 0.0,
     "cache_read": 0.125
   },
-  "gpt-5": {
-    "label": "GPT-5",
-    "capability": "chat",
-    "provider": "openai",
-    "input": 1.25,
-    "output": 10.0,
-    "cache_write": 0.0,
-    "cache_read": 0.125
-  },
-  "gpt-5-mini": {
-    "label": "GPT-5 Mini",
-    "capability": "chat",
-    "provider": "openai",
-    "input": 0.25,
-    "output": 2.0,
-    "cache_write": 0.0,
-    "cache_read": 0.025
-  },
-  "gpt-5-nano": {
-    "label": "GPT-5 Nano",
-    "capability": "chat",
-    "provider": "openai",
-    "input": 0.05,
-    "output": 0.4,
-    "cache_write": 0.0,
-    "cache_read": 0.005
-  },
-  "gpt-5-pro": {
-    "label": "GPT-5 Pro",
-    "capability": "chat",
-    "provider": "openai",
-    "input": 15.0,
-    "output": 120.0,
-    "cache_write": 0.0,
-    "cache_read": 0.0
-  },
   "text-embedding-3-small": {
     "label": "OpenAI Embedding 3 Small",
     "capability": "embedding",
