@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Eric Cooper. Licensed under MIT; see LICENSE.
 """Compare the shipped pricing table against the vendors' published rates.
 
-Run weekly in CI. Reports disagreements; **never edits the table**. A parser
+Run daily in CI. Reports disagreements; **never edits the table**. A parser
 bug that silently "corrects" a rate would be worse than the stale rate it
 replaced, so a human transcribes every change. The script's job is to make
 sure nobody has to notice on their own.
@@ -21,7 +21,7 @@ Exit codes (DRIFT and BROKEN are bits, so both can be reported at once):
 
 BROKEN is deliberately distinct from DRIFT. Drift is news; a failed
 extraction means part of this check has stopped working. A temporary outage
-(a timeout, a 5xx, a 429) is neither, and is left for the next weekly run.
+(a timeout, a 5xx, a 429) is neither, and is left for the next daily run.
 """
 
 from __future__ import annotations
@@ -232,9 +232,9 @@ Rates = dict[str, dict[str, float | None]]
 def read_vendor(url: str, parse: Callable[[str], Rates]) -> Rates | None:
     """One vendor's rates, or None if its page is temporarily unreachable.
 
-    Raises ExtractionFailed when the page cannot be read and retrying next
-    week will not help. That includes a 404 or 403: a page that has moved or
-    blocks us would otherwise count as "no news" every week.
+    Raises ExtractionFailed when the page cannot be read and retrying the
+    next day will not help. That includes a 404 or 403: a page that has moved or
+    blocks us would otherwise count as "no news" every day.
     """
     try:
         return parse(fetch(url))
