@@ -75,13 +75,10 @@ ANTHROPIC_NAMES = {
     "Claude Haiku 5.5": "claude-haiku-5-5", "Claude Haiku 4.5": "claude-haiku-4-5",
 }
 
-# Models on Anthropic's page that we deliberately do not price: limited
-# availability, or retired from the Claude API. A name in neither this set nor
-# ANTHROPIC_NAMES is reported, so a new release cannot go unnoticed.
-ANTHROPIC_IGNORED = {
-    "Claude Mythos 5.2", "Claude Mythos 5.1", "Claude Mythos 5",
-    "Claude Opus 4.1", "Claude Opus 4", "Claude Sonnet 4",
-}
+# Anthropic's own labels, in the name cell, for models not generally available:
+# "Claude Opus 4 ([retired, except on ...](...))". A model we have no row for is
+# reported unless Anthropic labels it this way; we keep no list of our own.
+ANTHROPIC_UNAVAILABLE = re.compile(r"\(\[?((?:retired|limited availability)\b[^\]]*)", re.IGNORECASE)
 
 
 class ExtractionFailed(RuntimeError):
@@ -164,19 +161,20 @@ def read_rates(row: dict[str, str], columns: dict[str, str]) -> dict[str, float 
 def anthropic_rates(md: str) -> dict[str, dict[str, float | None]]:
     """{model_id: {input, output, cache_write, cache_read}} from the vendor page.
 
-    A model in neither ANTHROPIC_NAMES nor ANTHROPIC_IGNORED is kept under its
-    display name, for main() to report.
+    A model missing from ANTHROPIC_NAMES is kept under its display name, for
+    main() to report, unless Anthropic labels it unavailable.
     """
     out: dict[str, dict[str, float | None]] = {}
     for row in find_table(md, "Model"):
         rates = read_rates(row, ANTHROPIC_COLUMNS)
         # The name cell may carry a markdown link or a parenthetical.
         name = re.sub(r"\s*[(\[].*$", "", row["Model"]).strip()
-        if name in ANTHROPIC_IGNORED:
-            continue
         model = ANTHROPIC_NAMES.get(name)
         if model is None:
-            out[name] = rates  # reported even if its prices do not parse
+            if label := ANTHROPIC_UNAVAILABLE.search(row["Model"]):
+                print(f"Skipped {name}: Anthropic says \"{label[1]}\"")
+            else:
+                out[name] = rates  # reported even if its prices do not parse
             continue
         if any(v is None for v in rates.values()):
             continue
@@ -288,7 +286,7 @@ def main() -> int:
     for name in unknown:
         findings.append(
             f"  {name:26} {'new model':12} no row in our table; add one and map it in "
-            f"ANTHROPIC_NAMES, or list it in ANTHROPIC_IGNORED"
+            f"ANTHROPIC_NAMES"
         )
 
     for model, row in table.items():

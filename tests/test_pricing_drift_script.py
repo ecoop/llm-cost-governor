@@ -18,7 +18,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import check_pricing_drift
 from check_pricing_drift import (
-    ANTHROPIC_IGNORED,
     ANTHROPIC_MD,
     ANTHROPIC_NAMES,
     BROKEN,
@@ -292,9 +291,18 @@ def test_an_unknown_anthropic_model_is_drift(run_main, capsys, price):
     assert "Claude Opus 9 " in capsys.readouterr().out
 
 
-def test_an_ignored_anthropic_model_is_not_drift(run_main):
-    md = _ANTHROPIC_MD + "".join(_anthropic_row(name) for name in ANTHROPIC_IGNORED)
+@pytest.mark.parametrize("label", [
+    "limited availability", "retired, except on Claude Models on Google Cloud (Google managed)",
+])
+def test_a_model_anthropic_labels_unavailable_is_skipped_visibly(run_main, capsys, label):
+    md = _ANTHROPIC_MD + _anthropic_row(f"Claude Opus 9 ([{label}](https://example.com))")
     assert run_main(_AGREES, anthropic=md) == 0
+    assert f'Skipped Claude Opus 9: Anthropic says "{label[:20]}' in capsys.readouterr().out
+
+
+def test_a_label_does_not_stop_a_model_we_price_from_being_compared():
+    md = _ANTHROPIC_MD.replace("| Claude Opus 5 |", "| Claude Opus 5 ([retired](https://x)) |")
+    assert "claude-opus-5" in anthropic_rates(md)
 
 
 def test_unknown_models_do_not_count_as_coverage():
