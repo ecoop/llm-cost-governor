@@ -8,6 +8,7 @@ against fixture Markdown; nothing here touches the network.
 """
 
 import json
+import re
 import sys
 import urllib.error
 from pathlib import Path
@@ -161,7 +162,7 @@ def test_openai_columns_are_matched_by_name():
     # Output now comes before cached input. Read by position, they would swap.
     assert openai_rates(_OPENAI_MD)["banded-0"] == {
         "input": 2.00, "output": 10.00, "cache_read": 0.20, "cache_write": 2.50,
-        "long_input": 4.00, "long_output": 15.00,
+        "long_input": 4.00, "long_output": 15.00, "long_cache_read": 0.40, "long_cache_write": 5.00,
     }
 
 
@@ -208,7 +209,10 @@ def run_main(tmp_path, monkeypatch):
         path = tmp_path / "pricing.json"
         path.write_text(json.dumps(table))
         pages = {ANTHROPIC_MD: anthropic, OPENAI_MD: openai}
-        for model, page in (model_pages or {}).items():
+        # The fixture's models are absent from these small tables. Give each a
+        # status that excuses it, unless the test supplies its own page.
+        excused = dict.fromkeys(openai_rates(_OPENAI_MD), "Status: Deprecated\n")
+        for model, page in (excused | (model_pages or {})).items():
             pages[OPENAI_MODEL_MD.format(model)] = page
 
         def fetch(url):
@@ -323,3 +327,44 @@ def test_unknown_models_do_not_count_as_coverage():
 def test_a_missing_openai_model_is_reported_with_openais_own_status(run_main, capsys, page, reason):
     assert run_main({**_AGREES, "flat-99": _FLAT}, model_pages={"flat-99": page}) == DRIFT
     assert f"not on the vendor page ({reason})" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("page", ["# A current model\n", _http_error(404), TimeoutError()])
+def test_a_new_openai_model_is_drift(run_main, capsys, page):
+    assert run_main(_AGREES, model_pages={"banded-3": page}) == DRIFT
+    out = capsys.readouterr().out
+    assert "banded-3 " in out.split("PRICING DRIFT")[1]
+    assert "banded-4 " not in out.split("PRICING DRIFT")[1]
+
+
+@pytest.mark.parametrize("status", ["Deprecated", "Shut down"])
+def test_a_model_openai_is_withdrawing_is_skipped_visibly(run_main, capsys, status):
+    assert run_main(_AGREES, model_pages={"banded-3": f"Status: {status}\n"}) == 0
+    assert f'Skipped banded-3: OpenAI says "{status}"' in capsys.readouterr().out
+
+
+_BANDED = {"capability": "chat", "provider": "openai", "tiers": [
+    {"max_input_tokens": 272000,
+     "input": 2.0, "output": 10.0, "cache_write": 2.5, "cache_read": 0.2},
+    {"input": 4.0, "output": 15.0, "cache_write": 5.0, "cache_read": 0.4},
+]}
+
+
+@pytest.mark.parametrize(("tier", "key", "label"), [
+    (0, "output", "output"), (1, "input", "long_input"), (1, "cache_read", "long_cache_read"),
+])
+def test_drift_in_either_tier_of_a_tiered_row_is_reported(run_main, capsys, tier, key, label):
+    # Regression: tiered rows were skipped, which hid a price rise on gpt-5.6-sol.
+    assert run_main({**_AGREES, "banded-0": _BANDED}) == 0
+    capsys.readouterr()
+    tiers = [dict(t) for t in _BANDED["tiers"]]
+    tiers[tier][key] = 99.0
+    assert run_main({**_AGREES, "banded-0": {**_BANDED, "tiers": tiers}}) == DRIFT
+    assert re.search(rf"banded-0 +{label} +ours \$99.0", capsys.readouterr().out)
+
+
+def test_a_tiered_anthropic_model_keeps_both_lines():
+    line = next(x for x in _ANTHROPIC_MD.splitlines() if x.startswith("| Claude Haiku 5.5 |"))
+    md = _ANTHROPIC_MD + line.replace("$5 ", "$7 ").replace("5.5 |", "5.5 (for long prompts) |") + "\n"
+    row = anthropic_rates(md)["claude-haiku-5-5"]
+    assert (row["input"], row["long_input"]) == (5.0, 7.0)

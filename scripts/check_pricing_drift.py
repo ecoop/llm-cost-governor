@@ -56,7 +56,8 @@ OPENAI_SECTION = "### Standard pricing data"
 OPENAI_BANDED_COLUMNS = {
     "input": "Short context input", "cache_read": "Short context cached input",
     "cache_write": "Short context 30m write", "output": "Short context output",
-    "long_input": "Long context input", "long_output": "Long context output",
+    "long_input": "Long context input", "long_cache_read": "Long context cached input",
+    "long_cache_write": "Long context 30m write", "long_output": "Long context output",
 }
 OPENAI_FLAT_COLUMNS = {
     "input": "Input", "cache_read": "Cached input", "output": "Output",
@@ -80,6 +81,9 @@ ANTHROPIC_NAMES = {
 # "Claude Opus 4 ([retired, except on ...](...))". A model we have no row for is
 # reported unless Anthropic labels it this way; we keep no list of our own.
 ANTHROPIC_UNAVAILABLE = re.compile(r"\(\[?((?:retired|limited availability)\b[^\]]*)", re.IGNORECASE)
+
+# OpenAI's words, on a model's own page, for models being or already withdrawn.
+OPENAI_UNAVAILABLE = {"deprecated", "shut down"}
 
 
 class ExtractionFailed(RuntimeError):
@@ -179,9 +183,11 @@ def anthropic_rates(md: str) -> dict[str, dict[str, float | None]]:
             continue
         if any(v is None for v in rates.values()):
             continue
-        # A tiered model (Haiku 5.5) has one line per tier, so the last wins.
-        # That is harmless: main() does not compare rates for tiered rows.
-        out[model] = rates
+        # A tiered model (Haiku 5.5) has one line per tier, short prompts first.
+        if model in out:
+            out[model] |= {f"long_{key}": rate for key, rate in rates.items()}
+        else:
+            out[model] = rates
     # A parser that matches *some* names reports "no drift" for everything it
     # silently skipped. Demand near-full coverage so a changed page shape
     # surfaces as a failure rather than as false reassurance.
@@ -220,11 +226,11 @@ def openai_rates(md: str) -> dict[str, dict[str, float | None]]:
     return out
 
 
-def flat_rates(row: dict) -> dict[str, float] | None:
-    """Our row's flat rates, or None when it is tiered."""
-    if "tiers" in row:
-        return None
-    return {k: row[k] for k in ("input", "output", "cache_write", "cache_read")}
+def bands(row: dict) -> list[tuple[str, dict]]:
+    """Our row's rates per context band, with the vendor key prefix of each."""
+    if "tiers" not in row:
+        return [("", row)]
+    return list(zip(("", "long_"), row["tiers"], strict=True))
 
 
 Rates = dict[str, dict[str, float | None]]
@@ -252,8 +258,8 @@ def read_vendor(url: str, parse: Callable[[str], Rates]) -> Rates | None:
 def openai_status(model: str) -> str | None:
     """The status OpenAI's own page gives a model, such as "Shut down".
 
-    None if the page cannot be read or states no status. This only explains a
-    finding that is reported either way, so it never fails the check.
+    None if the page cannot be read or states no status, as for a current model.
+    That never fails the check: callers report the model when in doubt.
     """
     try:
         md = fetch(OPENAI_MODEL_MD.format(model))
@@ -293,41 +299,48 @@ def main() -> int:
         if row["capability"] == "chat" and provider in read and model not in read[provider]:
             said = openai_status(model) if provider == "openai" else None
             why = f'OpenAI says "{said}"' if said else "renamed or retired?"
-            findings.append(f"  {model:26} {'not found':12} not on the vendor page ({why})")
+            findings.append(f"  {model:26} {'not found':16} not on the vendor page ({why})")
 
     # The reverse: a model Anthropic prices that this script has never heard of.
     # Calls to it cost $0 in our books until it has a row.
     unknown = [m for m in anth if m not in ANTHROPIC_NAMES.values()]
     for name in unknown:
         findings.append(
-            f"  {name:26} {'new model':12} no row in our table; add one and map it in "
+            f"  {name:26} {'new model':16} no row in our table; add one and map it in "
             f"ANTHROPIC_NAMES"
         )
+    # Same for OpenAI, whose pricing table has no labels: the status is on each
+    # model's own page. If that page can't be read, report the model.
+    for model in (m for m in oai if m not in table):
+        said = openai_status(model)
+        if said and said.lower() in OPENAI_UNAVAILABLE:
+            print(f'Skipped {model}: OpenAI says "{said}"')
+        else:
+            findings.append(f"  {model:26} {'new model':16} no row in our table; add one")
 
+    # Rates only: the prompt length at which a tier starts is not compared.
     for model, row in table.items():
-        ours = flat_rates(row)
-        if ours is None:
-            continue  # tiered rows are compared by hand; see the note below
         vendor = anth.get(model) or oai.get(model)
         if vendor is None:
             continue
-        for key, mine in ours.items():
-            theirs = vendor.get(key)
-            if theirs is None:
-                # The vendor shows no number for this charge. Agreement when we
-                # also charge nothing; otherwise worth a look, rather than the
-                # silent skip that would hide a real difference.
-                if mine != 0:
-                    findings.append(
-                        f"  {model:26} {key:12} ours ${mine:<9} vendor lists no rate"
-                    )
-            elif abs(mine - theirs) > 1e-9:
-                findings.append(f"  {model:26} {key:12} ours ${mine:<9} vendor ${theirs}")
+        for prefix, ours in bands(row):
+            for key in ("input", "output", "cache_write", "cache_read"):
+                mine, theirs, label = ours[key], vendor.get(prefix + key), prefix + key
+                if theirs is None:
+                    # The vendor shows no number for this charge. Agreement when
+                    # we also charge nothing; otherwise worth a look, rather than
+                    # the silent skip that would hide a real difference.
+                    if mine != 0:
+                        findings.append(
+                            f"  {model:26} {label:16} ours ${mine:<9} vendor lists no rate"
+                        )
+                elif abs(mine - theirs) > 1e-9:
+                    findings.append(f"  {model:26} {label:16} ours ${mine:<9} vendor ${theirs}")
 
     # A model the vendor prices in two context bands, which our row flattens
     # to one, is understated above the threshold — the Haiku 5.5 shape.
     for model, row in table.items():
-        v = oai.get(model)
+        v = anth.get(model) or oai.get(model)
         if not v or "tiers" in row:
             continue
         long_in = v.get("long_input")
@@ -335,28 +348,18 @@ def main() -> int:
         # not that it is free there — so require a real, differing rate.
         if long_in and v["input"] and long_in != v["input"]:
             findings.append(
-                f"  {model:26} {'long-context':12} vendor splits at >272K input: "
+                f"  {model:26} {'long-context':16} vendor charges more for long prompts: "
                 f"in ${v['input']}->{v['long_input']}, out ${v['output']}->{v['long_output']}; "
                 f"our row is flat"
             )
 
-    missing = [m for m in anth if m not in table and m not in unknown] + [
-        m for m in oai if m.startswith(("gpt-", "o1", "o3", "o4")) and m not in table
-    ]
-
     if findings:
         print("PRICING DRIFT\n")
         print("\n".join(sorted(set(findings))))
-    if missing:
-        print(f"\n({len(missing)} vendor models are absent from our table. That is "
-              f"not drift — the table carries a chosen subset. Run with --list-absent "
-              f"to see them.)")
-        if "--list-absent" in sys.argv:
-            print("  " + "\n  ".join(sorted(missing)))
     if findings:
         status |= DRIFT
     elif read:
-        print(f"No drift: every flat row found matches its vendor page "
+        print(f"No drift: every row found matches its vendor page "
               f"(compared: {', '.join(read)}).")
     else:
         print("Nothing compared: no vendor page could be read.")

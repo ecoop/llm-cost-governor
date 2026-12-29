@@ -259,6 +259,90 @@
     "cache_write": 0.0,
     "cache_read": 0.0
   },
+  "gpt-6.3-astra": {
+    "label": "GPT-6.3 Astra",
+    "capability": "chat",
+    "provider": "openai",
+    "note": "Two context bands: above 272K input tokens, input and cache cost 2x and output 1.5x.",
+    "tiers": [
+      {
+        "max_input_tokens": 272000,
+        "input": 8.0,
+        "output": 40.0,
+        "cache_write": 10.0,
+        "cache_read": 0.4
+      },
+      {
+        "input": 16.0,
+        "output": 60.0,
+        "cache_write": 20.0,
+        "cache_read": 0.8
+      }
+    ]
+  },
+  "gpt-6.2-astra": {
+    "label": "GPT-6.2 Astra",
+    "capability": "chat",
+    "provider": "openai",
+    "note": "Two context bands: above 272K input tokens, input and cache cost 2x and output 1.5x.",
+    "tiers": [
+      {
+        "max_input_tokens": 272000,
+        "input": 8.0,
+        "output": 40.0,
+        "cache_write": 10.0,
+        "cache_read": 0.4
+      },
+      {
+        "input": 16.0,
+        "output": 60.0,
+        "cache_write": 20.0,
+        "cache_read": 0.8
+      }
+    ]
+  },
+  "gpt-6.2-sol": {
+    "label": "GPT-6.2 Sol",
+    "capability": "chat",
+    "provider": "openai",
+    "note": "Two context bands: above 272K input tokens, input and cache cost 2x and output 1.5x.",
+    "tiers": [
+      {
+        "max_input_tokens": 272000,
+        "input": 2.0,
+        "output": 10.0,
+        "cache_write": 2.5,
+        "cache_read": 0.1
+      },
+      {
+        "input": 4.0,
+        "output": 15.0,
+        "cache_write": 5.0,
+        "cache_read": 0.2
+      }
+    ]
+  },
+  "gpt-6.1-terra": {
+    "label": "GPT-6.1 Terra",
+    "capability": "chat",
+    "provider": "openai",
+    "note": "Two context bands: above 272K input tokens, input and cache cost 2x and output 1.5x.",
+    "tiers": [
+      {
+        "max_input_tokens": 272000,
+        "input": 1.0,
+        "output": 5.0,
+        "cache_write": 1.25,
+        "cache_read": 0.05
+      },
+      {
+        "input": 2.0,
+        "output": 7.5,
+        "cache_write": 2.5,
+        "cache_read": 0.1
+      }
+    ]
+  },
   "gpt-6-astra": {
     "label": "GPT-6 Astra",
     "capability": "chat",
@@ -351,16 +435,16 @@
     "tiers": [
       {
         "max_input_tokens": 272000,
-        "input": 4.0,
-        "output": 20.0,
-        "cache_write": 5.0,
-        "cache_read": 0.4
+        "input": 5.0,
+        "output": 30.0,
+        "cache_write": 6.25,
+        "cache_read": 0.5
       },
       {
-        "input": 8.0,
-        "output": 30.0,
-        "cache_write": 10.0,
-        "cache_read": 0.8
+        "input": 10.0,
+        "output": 45.0,
+        "cache_write": 12.5,
+        "cache_read": 1.0
       }
     ]
   },

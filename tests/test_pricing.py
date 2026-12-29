@@ -338,6 +338,13 @@ def test_non_standard_cache_read_multipliers_are_preserved():
         )
 
 
+def test_gpt_5_6_sol_is_not_at_its_expired_promotional_rate():
+    # Regression: $4/$20 was a promotion OpenAI guaranteed only through
+    # 2026-11-21. It ended, and the check then skipped tiered rows.
+    assert _cost("gpt-5.6-sol", 200_000, 1_000_000) == pytest.approx(1.00 + 30.00)
+    assert _cost("gpt-5.6-sol", 300_000, 1_000_000) == pytest.approx(3.00 + 45.00)
+
+
 def test_gpt6_rows_carry_a_cache_write_fee():
     # The GPT-5 rows are cache_write 0.00 because writes are free there. That is
     # per-family, not provider-wide — GPT-6 lists a write fee, and a zero would
@@ -490,7 +497,7 @@ def test_openai_long_context_bands_double_the_rate():
 
     banded = [m for m in MODEL_PRICING
               if m.startswith("gpt-") and "tiers" in MODEL_PRICING[m]]
-    assert len(banded) == 11, f"expected 11 banded OpenAI rows, found {len(banded)}"
+    assert len(banded) == 15, f"expected 15 banded OpenAI rows, found {len(banded)}"
     for model in banded:
         tiers = MODEL_PRICING[model]["tiers"]
         assert tiers[0]["max_input_tokens"] == 272_000, f"{model} wrong threshold"
