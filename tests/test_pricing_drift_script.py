@@ -23,6 +23,7 @@ from check_pricing_drift import (
     BROKEN,
     DRIFT,
     OPENAI_MD,
+    OPENAI_MODEL_MD,
     ExtractionFailed,
     anthropic_rates,
     find_table,
@@ -203,15 +204,18 @@ _AGREES = {"claude-opus-5": _OPUS, "flat-0": _FLAT}
 @pytest.fixture
 def run_main(tmp_path, monkeypatch):
     """Run main() on a given table; a page that is an exception is raised."""
-    def run(table, *, anthropic=_ANTHROPIC_MD, openai=_OPENAI_MD):
+    def run(table, *, anthropic=_ANTHROPIC_MD, openai=_OPENAI_MD, model_pages=None):
         path = tmp_path / "pricing.json"
         path.write_text(json.dumps(table))
         pages = {ANTHROPIC_MD: anthropic, OPENAI_MD: openai}
+        for model, page in (model_pages or {}).items():
+            pages[OPENAI_MODEL_MD.format(model)] = page
 
         def fetch(url):
-            if isinstance(pages[url], Exception):
-                raise pages[url]
-            return pages[url]
+            page = pages.get(url, _http_error(404))
+            if isinstance(page, Exception):
+                raise page
+            return page
 
         monkeypatch.setattr(check_pricing_drift, "TABLE", path)
         monkeypatch.setattr(check_pricing_drift, "fetch", fetch)
@@ -309,3 +313,13 @@ def test_unknown_models_do_not_count_as_coverage():
     # Renaming every model must read as a broken check, not as many releases.
     with pytest.raises(ExtractionFailed, match="matched only 0"):
         anthropic_rates(_ANTHROPIC_MD.replace("| Claude ", "| Anthropic "))
+
+
+@pytest.mark.parametrize(("page", "reason"), [
+    ("# X\n\nStatus: Shut down\n", 'OpenAI says "Shut down"'),
+    ("# X\n", "renamed or retired?"),
+    (_http_error(404), "renamed or retired?"), (TimeoutError(), "renamed or retired?"),
+])
+def test_a_missing_openai_model_is_reported_with_openais_own_status(run_main, capsys, page, reason):
+    assert run_main({**_AGREES, "flat-99": _FLAT}, model_pages={"flat-99": page}) == DRIFT
+    assert f"not on the vendor page ({reason})" in capsys.readouterr().out

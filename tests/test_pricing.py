@@ -306,7 +306,7 @@ def test_catalog_records_expose_provider():
 
     chat = {m.id: m.provider for m in catalog(CHAT)}
     assert chat["claude-opus-5"] == "anthropic"
-    assert chat["gpt-5"] == "openai"
+    assert chat["gpt-5.2"] == "openai"
 
 
 # ── rates that a plausible-looking assumption would get wrong ──────────────────
